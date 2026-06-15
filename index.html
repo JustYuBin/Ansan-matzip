@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>안산시 생생 맛집 지도</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet.js (Map Library) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Lucide Icons (CDN) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts for premium Korean typography -->
+    <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        }
+        /* Custom scrollbar for sidebar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #cbd5e1;
+        }
+        /* Style adjustments for leaflet popup */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            padding: 4px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+        }
+        .leaflet-container {
+            font-family: 'Pretendard', sans-serif;
+        }
+        /* Sidebar slide transition */
+        #sidebar-panel {
+            transition: transform 0.3s ease-in-out, width 0.3s ease-in-out;
+        }
+        .sidebar-collapsed {
+            transform: translateX(-100%);
+            width: 0px !important;
+            min-width: 0px !important;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body class="bg-amber-50/30 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- Top Navigation / Header -->
+    <header class="bg-white border-b border-yellow-100 px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-4 shrink-0 z-10 shadow-sm">
+        <div class="flex items-center gap-3">
+            <div class="p-2.5 bg-yellow-400 text-amber-950 rounded-2xl shadow-md shadow-yellow-100">
+                <i data-lucide="map-pin" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+                    안산시 <span class="text-amber-600 bg-yellow-100 px-2 py-0.5 rounded-lg">생생 맛집</span> 지도
+                </h1>
+                <p class="text-xs text-slate-500">안산의 맛과 멋을 담은 보물 같은 우수 식당 안내</p>
+            </div>
+        </div>
+
+        <!-- CSV Status & Upload Action -->
+        <div class="flex items-center gap-3">
+            <div id="data-status-badge" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-yellow-200 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-yellow-500 animate-pulse"></span>
+                데이터 로딩 중...
+            </div>
+            <label class="cursor-pointer flex items-center gap-2 px-3.5 py-1.5 border border-yellow-200 rounded-lg text-xs font-semibold text-slate-700 bg-yellow-50/50 hover:bg-yellow-100/50 transition-all shadow-sm">
+                <i data-lucide="upload" class="w-4 h-4 text-amber-600"></i>
+                새 CSV 업로드
+                <input type="file" id="csv-file-input" accept=".csv" class="hidden">
+            </label>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+
+        <!-- Mobile view switcher tabs -->
+        <div class="md:hidden flex shrink-0 border-b border-yellow-100 bg-white z-10">
+            <button id="tab-list" class="flex-1 py-3 text-center text-sm font-semibold border-b-2 border-yellow-400 text-amber-700 flex justify-center items-center gap-2">
+                <i data-lucide="list" class="w-4 h-4"></i> 맛집 리스트
+            </button>
+            <button id="tab-map" class="flex-1 py-3 text-center text-sm font-semibold border-b-2 border-transparent text-slate-500 flex justify-center items-center gap-2">
+                <i data-lucide="map" class="w-4 h-4"></i> 지도 보기
+            </button>
+        </div>
+
+        <!-- Left Sidebar: Filters & List -->
+        <aside id="sidebar-panel" class="w-full md:w-[420px] bg-white border-r border-yellow-100 flex flex-col shrink-0 overflow-hidden z-[15] relative">
+            <!-- Search & Filter Controls -->
+            <div class="p-5 border-b border-yellow-50 flex flex-col gap-4 bg-yellow-50/20">
+                <!-- Search Input -->
+                <div class="relative">
+                    <i data-lucide="search" class="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                    <input type="text" id="search-input" placeholder="식당명, 메뉴, 주소로 검색..." 
+                        class="w-full pl-11 pr-4 py-2.5 bg-white border border-yellow-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-yellow-400 transition-all shadow-sm">
+                </div>
+
+                <!-- Region Filter -->
+                <div>
+                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-2">지역 선택</span>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button class="region-filter-btn px-3 py-2 bg-yellow-400 text-amber-950 font-bold rounded-lg text-xs shadow-sm transition-all border border-yellow-400" data-region="all">전체</button>
+                        <button class="region-filter-btn px-3 py-2 bg-white text-slate-600 font-medium rounded-lg text-xs shadow-sm border border-slate-200 hover:bg-yellow-50/30 transition-all" data-region="단원구">단원구</button>
+                        <button class="region-filter-btn px-3 py-2 bg-white text-slate-600 font-medium rounded-lg text-xs shadow-sm border border-slate-200 hover:bg-yellow-50/30 transition-all" data-region="상록구">상록구</button>
+                    </div>
+                </div>
+
+                <!-- Open Today Toggle Button -->
+                <div>
+                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-2">오늘의 영업 상태</span>
+                    <button id="today-open-toggle" class="w-full py-2.5 px-4 bg-white border border-slate-200 text-slate-700 hover:bg-yellow-50/30 hover:border-yellow-300 font-semibold rounded-xl text-xs flex items-center justify-between transition-all shadow-sm">
+                        <span class="flex items-center gap-1.5">
+                            <i data-lucide="calendar" class="w-4 h-4 text-amber-500"></i>
+                            오늘 날짜 기준 (<span id="today-date-text">오늘</span>)
+                        </span>
+                        <span class="flex items-center gap-1.5 text-slate-500" id="today-toggle-status">
+                            <span>전체 맛집</span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                        </span>
+                    </button>
+                </div>
+
+                <!-- Category Filter -->
+                <div>
+                    <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-2">업종별 분류</span>
+                    <div id="category-chips-container" class="flex flex-wrap gap-1.5 max-h-[105px] overflow-y-auto pr-1">
+                        <!-- Chips will be generated dynamically -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats Bar -->
+            <div class="px-5 py-2.5 bg-yellow-50/40 border-b border-yellow-100 flex justify-between items-center text-xs text-slate-600">
+                <span id="results-count" class="font-medium">검색 결과: <strong class="text-amber-600">0</strong>곳</span>
+                <span class="text-slate-400">|</span>
+                <button id="reset-filters" class="text-slate-500 hover:text-amber-600 font-semibold flex items-center gap-1">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> 필터 초기화
+                </button>
+            </div>
+
+            <!-- Scrollable Restaurant List -->
+            <div id="restaurant-list" class="flex-1 overflow-y-auto divide-y divide-slate-100">
+                <div class="p-8 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
+                    <i data-lucide="loader" class="w-8 h-8 animate-spin text-yellow-500"></i>
+                    <p class="text-sm font-medium">데이터를 가공하고 지도를 준비 중입니다...</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Right: Map Container & Floating Detail Overlay -->
+        <main class="flex-1 h-full relative flex flex-col overflow-hidden">
+            <!-- Sidebar Desktop Toggle Button (Floats over the map but is anchored near the sidebar edge) -->
+            <button id="sidebar-toggle-btn" class="hidden md:flex absolute left-4 top-4 z-[999] w-10 h-10 bg-yellow-400 text-amber-950 rounded-xl shadow-lg border border-yellow-300 items-center justify-center hover:bg-yellow-500 transition-all" title="리스트 접기/펴기">
+                <i id="toggle-icon" data-lucide="chevron-left" class="w-5 h-5 transition-transform duration-300"></i>
+            </button>
+
+            <!-- Leaflet Map Container -->
+            <div id="map" class="w-full h-full z-0"></div>
+
+            <!-- Empty State / Fallback Upload Overlay (Fades out when data loaded) -->
+            <div id="upload-overlay" class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[1000] hidden">
+                <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-md w-full text-center border border-slate-100 transform scale-100 transition-all duration-300">
+                    <div class="w-16 h-16 bg-yellow-50 rounded-full flex items-center justify-center mx-auto mb-4 text-yellow-500">
+                        <i data-lucide="file-spreadsheet" class="w-8 h-8"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-slate-900 mb-2">생생맛집 데이터가 필요합니다</h3>
+                    <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                        안산시 생생맛집 CSV 파일을 가져오지 못했습니다. 아래 영역에 다운로드받으신 CSV 파일을 올리시거나 아래 데모 데이터 버튼을 눌러주세요.
+                    </p>
+                    
+                    <div id="dropzone" class="border-2 border-dashed border-yellow-200 rounded-xl p-8 hover:border-yellow-400 hover:bg-yellow-50/30 transition-all cursor-pointer mb-4">
+                        <i data-lucide="upload-cloud" class="w-10 h-10 text-yellow-500 mx-auto mb-2"></i>
+                        <span class="text-xs font-semibold text-slate-700 block">이곳에 CSV 파일을 끌어놓으세요</span>
+                        <span class="text-[10px] text-slate-400 mt-1 block">또는 클릭하여 파일 찾기</span>
+                        <input type="file" id="overlay-file-input" accept=".csv" class="hidden">
+                    </div>
+
+                    <button id="load-mock-btn" class="w-full py-2.5 bg-yellow-400 hover:bg-yellow-500 text-amber-950 rounded-xl text-sm font-bold shadow-md transition-all">
+                        기본 데모 맛집 데이터로 시작하기
+                    </button>
+                </div>
+            </div>
+
+            <!-- Floating Elegant Info Detail Card (Responsive Bottom Sheet on Mobile / Slide in on Desktop) -->
+            <div id="detail-panel" class="absolute bottom-6 left-6 right-6 md:right-auto md:w-[480px] bg-white rounded-2xl shadow-2xl border border-yellow-100 transform translate-y-[200%] transition-transform duration-300 ease-out z-[999] overflow-hidden">
+                <!-- Card Header Area with Close -->
+                <div class="p-5 pb-4 border-b border-slate-100 relative">
+                    <button id="close-detail-btn" class="absolute top-4 right-4 p-1.5 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-all">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                    <div class="flex items-center gap-2 mb-1.5">
+                        <span id="detail-category" class="px-2.5 py-0.5 bg-yellow-100 text-amber-900 rounded-full text-[11px] font-bold">한식</span>
+                        <span id="detail-region" class="px-2.5 py-0.5 bg-slate-100 text-slate-600 rounded-full text-[11px] font-bold">단원구</span>
+                        <span id="detail-open-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold">영업여부</span>
+                    </div>
+                    <h2 id="detail-name" class="text-xl font-extrabold text-slate-900 tracking-tight mr-8">식당 이름</h2>
+                    <p id="detail-summary" class="text-xs font-medium text-amber-600 mt-1">식당 한줄 소개</p>
+                </div>
+
+                <!-- Info Grid -->
+                <div class="p-5 space-y-4 max-h-[300px] overflow-y-auto">
+                    <!-- Address -->
+                    <div class="flex gap-3 items-start">
+                        <div class="p-2 bg-slate-50 text-slate-500 rounded-lg shrink-0 mt-0.5">
+                            <i data-lucide="map-pin" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">주소지</span>
+                            <p id="detail-address" class="text-sm text-slate-700 font-medium leading-relaxed">경기도 안산시 단원구 ...</p>
+                        </div>
+                    </div>
+
+                    <!-- Phone Number -->
+                    <div class="flex gap-3 items-start">
+                        <div class="p-2 bg-slate-50 text-slate-500 rounded-lg shrink-0 mt-0.5">
+                            <i data-lucide="phone" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-bold text-slate-400 uppercase">전화번호</span>
+                            <p id="detail-phone" class="text-sm text-slate-700 font-semibold text-amber-600">031-000-0000</p>
+                        </div>
+                    </div>
+
+                    <!-- Seats & Parking & Holiday -->
+                    <div class="grid grid-cols-3 gap-3 pt-1">
+                        <div class="p-3 bg-slate-50/70 rounded-xl border border-slate-100">
+                            <span class="text-[9px] font-bold text-slate-400 block mb-1">좌석 수</span>
+                            <span id="detail-seats" class="text-xs font-semibold text-slate-700 block truncate">120석</span>
+                        </div>
+                        <div class="p-3 bg-slate-50/70 rounded-xl border border-slate-100">
+                            <span class="text-[9px] font-bold text-slate-400 block mb-1">주차 여부</span>
+                            <span id="detail-parking" class="text-xs font-semibold text-slate-700 block truncate">가능</span>
+                        </div>
+                        <div class="p-3 bg-slate-50/70 rounded-xl border border-slate-100">
+                            <span class="text-[9px] font-bold text-slate-400 block mb-1">휴무일</span>
+                            <span id="detail-holiday" class="text-xs font-semibold text-rose-600 block truncate">매주 일요일</span>
+                        </div>
+                    </div>
+
+                    <!-- Detailed Description -->
+                    <div class="pt-2 border-t border-slate-100">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase block mb-1.5">상세 소개</span>
+                        <p id="detail-description" class="text-xs text-slate-500 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-100 italic">
+                            식당에 대한 세부 조리법이나 매력 등 자세한 스토리가 이곳에 표기됩니다.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Call to action buttons -->
+                <div class="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
+                    <a id="call-action" href="tel:" class="flex-1 py-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5">
+                        <i data-lucide="phone-call" class="w-3.5 h-3.5 text-amber-500"></i>
+                        전화 걸기
+                    </a>
+                    <a id="map-action" href="#" target="_blank" class="flex-1 py-3 bg-yellow-400 hover:bg-yellow-500 text-amber-950 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5">
+                        <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+                        카카오맵 길찾기
+                    </a>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Scripts -->
+    <script>
+        // Ansan Town coordinates mapping table for smart coordinate resolver (to handle massive lists gracefully without geocoding API keys)
+        const DONG_COORDS = {
+            '고잔': [37.3164, 126.8245],
+            '중앙': [37.3182, 126.8371],
+            '호수': [37.3052, 126.8284],
+            '백운': [37.3255, 126.0501],
+            '신길': [37.3324, 126.7885],
+            '원곡': [37.3281, 126.7972],
+            '초지': [37.3021, 126.8043],
+            '선부': [37.3421, 126.8074],
+            '와동': [37.3412, 126.8228],
+            '본오': [37.2991, 126.8682],
+            '사동': [37.2925, 126.8451],
+            '사이': [37.2902, 126.8524],
+            '해양': [37.2831, 126.8302],
+            '일동': [37.3075, 126.8665],
+            '이동': [37.3121, 126.8521],
+            '성포': [37.3242, 126.8481],
+            '월피': [37.3315, 126.8492],
+            '부곡': [37.3364, 126.8651],
+            '수암': [37.3551, 126.8902],
+            '안산': [37.3621, 126.8775],
+            '장상': [37.3752, 126.8851],
+            '대부': [37.2605, 126.5952],
+            '선감': [37.2185, 126.6451],
+            '풍도': [37.1001, 126.3802],
+            '팔곡': [37.2995, 126.8951],
+            '건건': [37.3031, 126.9102],
+            '사사': [37.2982, 126.9351],
+            '목내': [37.2921, 126.7751],
+            '원시': [37.3025, 126.7852],
+            '성곡': [37.2881, 126.7452],
+            '단원구': [37.3205, 126.8152],
+            '상록구': [37.3121, 126.8601],
+            '안산시': [37.3218, 126.8308]
+        };
+
+        // Standard curated fallback data in case the workspace's CSV fetch gets blocked (due to CORS or offline mode)
+        const BACKUP_DEMO_DATA = [
+            {
+                "식당이름": "이천영양돌솥밥",
+                "식당설명": "이천영양돌솥밥은 균형 잡힌 영양 식단과 신토불이 음식을 고집스럽게 지켜온 한정식 식당입니다. 손이 많이 가는 한정식을 같은 자리에서 27년간이나 운영했다는 것만 봐도 사장님의 한정식에 대한 집념과 애정이 오롯이 느껴집니다.",
+                "식당설명요약": "건강하고 맛있는 돌솥밥 영양 한정식",
+                "전화번호": "031-408-2008",
+                "소재지주소": "경기도 안산시 상록구 항가울로 7",
+                "좌석": "좌석 1층 30석, 2층 60석",
+                "주차": "인근 주차 가능",
+                "휴무일": "명절 휴무",
+                "분류": "한식"
+            },
+            {
+                "식당이름": "청대문",
+                "식당설명": "예나 지금이나 일상의 피로에 지치고 입맛을 잃었을 때 우리 몸이 부르는 것은 바로 자연의 선물인 채소와 나물입니다. 강원도 곤드레나물을 활용하여 영양 가득하고 부드러운 엄마손 백반을 푸짐하게 대접합니다.",
+                "식당설명요약": "사랑과 정성으로 빚은 곤드레나물 한 상",
+                "전화번호": "031-403-5545",
+                "소재지주소": "경기도 안산시 상록구 본삼로 11",
+                "좌석": "64석",
+                "주차": "건물 주차장 및 공영주차장",
+                "휴무일": "연중무휴",
+                "분류": "한식"
+            },
+            {
+                "식당이름": "천교(원곡동)",
+                "식당설명": "중국 전통 샤브샤브 맛집이자 사천요리, 동북 요리 전문점으로 유명한 곳입니다. 13년째 한 자리에서 고품격 중국 오리지널 레시피로 보약 같은 훠궈 샤브샤브와 소힘줄장조림, 마라가재 등을 선보입니다.",
+                "식당설명요약": "중국 사천요리와 동북요리 전문점",
+                "전화번호": "031-507-3689",
+                "소재지주소": "경기도 안산시 단원구 원곡로 23 (원곡동)",
+                "좌석": "룸 3개 / 홀 66석",
+                "주차": "공영주차장 이용",
+                "휴무일": "연중 무휴",
+                "분류": "중식"
+            },
+            {
+                "식당이름": "포크너 (고잔점)",
+                "식당설명": "안산 고잔동의 트렌디하고 세련된 양식 레스토랑의 원조입니다. 고품질 살치살 스테이크와 정교하게 끓여낸 라구 파스타, 시그니처 뇨끼를 대접하며 감성 넘치는 캐주얼 이탈리안 무드를 즐기실 수 있습니다.",
+                "식당설명요약": "안산의 숨은 보석 같은 이탈리안 레스토랑",
+                "전화번호": "031-401-4752",
+                "소재지주소": "경기도 안산시 단원구 고잔로 108",
+                "좌석": "45석",
+                "주차": "인근 유료 주차장 지원",
+                "휴무일": "매주 월요일",
+                "분류": "양식"
+            },
+            {
+                "식당이름": "엄청난회집",
+                "식당설명": "기본 반찬(스끼다시)이 상다리가 휘어지게 쉴 새 없이 나오기로 극찬을 받는 전통 횟집입니다. 싱싱하고 두툼한 대광어와 우럭, 도미회는 물론 제철 맞은 가을 전어와 낙지 탕탕이까지 완벽히 제공합니다.",
+                "식당설명요약": "안산 상록구의 해산물 한 상 국가대표 횟집",
+                "전화번호": "031-409-8800",
+                "소재지주소": "경기도 안산시 상록구 조구나리1길 25-1",
+                "좌석": "80석",
+                "주차": "전용 주차 공간 있음",
+                "휴무일": "매주 일요일",
+                "분류": "횟집"
+            }
+        ];
+
+        // State variables
+        let restaurantsRaw = [];
+        let map, markerGroup;
+        let activeRegion = 'all';
+        let activeCategory = 'all';
+        let searchQuery = '';
+        let selectedRestaurant = null;
+        let showOnlyOpenToday = false; // "오늘 영업 여부" 토글 값
+        let isSidebarCollapsed = false; // "사이드바 접힘 여부" 토글 값
+
+        // Initialize App on DOM Ready
+        window.addEventListener('DOMContentLoaded', () => {
+            initTodayDateDisplay();
+            initLucide();
+            initMap();
+            setupEventListeners();
+            loadDefaultData();
+        });
+
+        function initLucide() {
+            lucide.createIcons();
+        }
+
+        // Display current date and day in the UI
+        function initTodayDateDisplay() {
+            const today = new Date();
+            const days = ['일', '월', '화', '수', '목', '금', '토'];
+            const formattedDate = `${today.getMonth() + 1}/${today.getDate()} (${days[today.getDay()]})`;
+            document.getElementById('today-date-text').textContent = formattedDate;
+        }
+
+        // Algorithm to evaluate if the restaurant is open today
+        function checkOpenToday(holidayStr) {
+            if (!holidayStr || holidayStr.trim() === '') return true;
+
+            const cleanHoliday = holidayStr.replace(/\s+/g, '');
+            
+            // If strictly open 365 days
+            if (cleanHoliday.includes('연중무휴') || cleanHoliday.includes('연중무휴') || cleanHoliday.includes('무휴')) {
+                return true;
+            }
+
+            const todayIdx = new Date().getDay();
+            const daysFull = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+            const daysShort = ['일', '월', '화', '수', '목', '금', '토'];
+            
+            const todayFull = daysFull[todayIdx];
+            const todayShort = daysShort[todayIdx];
+
+            // If cleanHoliday mentions "매주 X요일" or "X요일" or "매주 X"
+            if (cleanHoliday.includes(`매주${todayFull}`) || 
+                cleanHoliday.includes(`매주${todayShort}`) || 
+                cleanHoliday.includes(`${todayShort}요일`) ||
+                cleanHoliday.includes(`매주${todayShort}요일`)) {
+                return false;
+            }
+
+            // Simple match for "일요일" or similar
+            if (cleanHoliday.includes(todayFull) || (cleanHoliday.includes(todayShort) && !cleanHoliday.includes('명절'))) {
+                return false;
+            }
+
+            return true;
+        }
+
+        // Initialize Leaflet Map Centered around Ansan-si Hall
+        function initMap() {
+            map = L.map('map', {
+                center: [37.3218, 126.8308],
+                zoom: 13,
+                zoomControl: false
+            });
+
+            // Modern, beautiful light grey map style from CartoDB
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+
+            // Add standard zoom control at a nicer spot
+            L.control.zoom({ position: 'topright' }).addTo(map);
+
+            // Layer group to hold dynamic markers
+            markerGroup = L.layerGroup().addTo(map);
+        }
+
+        // Setup User Interactions & Events
+        function setupEventListeners() {
+            // Sidebar collapse/expand trigger (Desktop)
+            const sidebarToggleBtn = document.getElementById('sidebar-toggle-btn');
+            const sidebarPanel = document.getElementById('sidebar-panel');
+            const toggleIcon = document.getElementById('toggle-icon');
+
+            sidebarToggleBtn.addEventListener('click', () => {
+                isSidebarCollapsed = !isSidebarCollapsed;
+                if (isSidebarCollapsed) {
+                    sidebarPanel.classList.add('sidebar-collapsed');
+                    sidebarToggleBtn.style.left = '1rem';
+                    toggleIcon.style.transform = 'rotate(180deg)';
+                    sidebarToggleBtn.setAttribute('title', '리스트 펴기');
+                } else {
+                    sidebarPanel.classList.remove('sidebar-collapsed');
+                    sidebarToggleBtn.style.left = '1rem';
+                    toggleIcon.style.transform = 'rotate(0deg)';
+                    sidebarToggleBtn.setAttribute('title', '리스트 접기');
+                }
+                
+                // Map resize trigger for Leaflet after transition ends
+                setTimeout(() => {
+                    map.invalidateSize();
+                }, 300);
+            });
+
+            // Region filters
+            document.querySelectorAll('.region-filter-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    document.querySelectorAll('.region-filter-btn').forEach(b => {
+                        b.classList.remove('bg-yellow-400', 'text-amber-950', 'border-yellow-400', 'font-bold');
+                        b.classList.add('bg-white', 'text-slate-600', 'border-slate-200', 'font-medium');
+                    });
+                    e.currentTarget.classList.add('bg-yellow-400', 'text-amber-950', 'border-yellow-400', 'font-bold');
+                    e.currentTarget.classList.remove('bg-white', 'text-slate-600', 'border-slate-200', 'font-medium');
+                    activeRegion = e.currentTarget.dataset.region;
+                    applyFilters();
+                });
+            });
+
+            // "Open Today" Filter Button Toggle
+            const openToggleBtn = document.getElementById('today-open-toggle');
+            openToggleBtn.addEventListener('click', () => {
+                showOnlyOpenToday = !showOnlyOpenToday;
+                
+                const statusSpan = document.getElementById('today-toggle-status');
+                if (showOnlyOpenToday) {
+                    openToggleBtn.classList.remove('bg-white', 'border-slate-200');
+                    openToggleBtn.classList.add('bg-yellow-100', 'border-yellow-400');
+                    statusSpan.innerHTML = `
+                        <span class="text-amber-900 font-bold">영업중만 보기</span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-yellow-500 animate-pulse"></span>
+                    `;
+                } else {
+                    openToggleBtn.classList.remove('bg-yellow-100', 'border-yellow-400');
+                    openToggleBtn.classList.add('bg-white', 'border-slate-200');
+                    statusSpan.innerHTML = `
+                        <span>전체 맛집</span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                    `;
+                }
+                applyFilters();
+            });
+
+            // Live Search
+            document.getElementById('search-input').addEventListener('input', (e) => {
+                searchQuery = e.target.value.toLowerCase().trim();
+                applyFilters();
+            });
+
+            // Reset Filter Action
+            document.getElementById('reset-filters').addEventListener('click', () => {
+                document.getElementById('search-input').value = '';
+                searchQuery = '';
+                
+                // Reset Region Button
+                document.querySelectorAll('.region-filter-btn').forEach(btn => {
+                    if (btn.dataset.region === 'all') {
+                        btn.click();
+                    }
+                });
+
+                // Reset "Open Today" Filter State
+                if (showOnlyOpenToday) {
+                    openToggleBtn.click();
+                }
+
+                // Reset Category Selection
+                activeCategory = 'all';
+                updateCategoryChips();
+                applyFilters();
+            });
+
+            // File inputs (Top Header & Overlay)
+            document.getElementById('csv-file-input').addEventListener('change', handleFileSelect);
+            document.getElementById('overlay-file-input').addEventListener('change', handleFileSelect);
+
+            // Dropzone logic
+            const dropzone = document.getElementById('dropzone');
+            dropzone.addEventListener('click', () => document.getElementById('overlay-file-input').click());
+            dropzone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropzone.classList.add('border-yellow-400', 'bg-yellow-50/50');
+            });
+            dropzone.addEventListener('dragleave', () => {
+                dropzone.classList.remove('border-yellow-400', 'bg-yellow-50/50');
+            });
+            dropzone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('border-yellow-400', 'bg-yellow-50/50');
+                if (e.dataTransfer.files.length > 0) {
+                    processCSVFile(e.dataTransfer.files[0]);
+                }
+            });
+
+            // Load backup data explicitly from overlay
+            document.getElementById('load-mock-btn').addEventListener('click', () => {
+                useBackupData();
+            });
+
+            // Detail Panel Close Trigger
+            document.getElementById('close-detail-btn').addEventListener('click', hideDetailPanel);
+
+            // Mobile Tab Switching Layout
+            const tabList = document.getElementById('tab-list');
+            const tabMap = document.getElementById('tab-map');
+            const sidebar = document.getElementById('sidebar-panel');
+
+            tabList.addEventListener('click', () => {
+                tabList.className = "flex-1 py-3 text-center text-sm font-semibold border-b-2 border-yellow-400 text-amber-900 flex justify-center items-center gap-2";
+                tabMap.className = "flex-1 py-3 text-center text-sm font-semibold border-b-2 border-transparent text-slate-500 flex justify-center items-center gap-2";
+                sidebar.classList.remove('hidden');
+                sidebar.classList.add('flex');
+            });
+
+            tabMap.addEventListener('click', () => {
+                tabMap.className = "flex-1 py-3 text-center text-sm font-semibold border-b-2 border-yellow-400 text-amber-900 flex justify-center items-center gap-2";
+                tabList.className = "flex-1 py-3 text-center text-sm font-semibold border-b-2 border-transparent text-slate-500 flex justify-center items-center gap-2";
+                sidebar.classList.remove('flex');
+                sidebar.classList.add('hidden');
+            });
+        }
+
+        // Automatic CSV loader
+        async function loadDefaultData() {
+            try {
+                // Try fetching from current directory
+                const response = await fetch('경기도 안산시_생생맛집_20240903.csv');
+                if (!response.ok) throw new Error('Network error or file not found');
+                
+                const text = await response.text();
+                parseAndInitialize(text);
+                updateStatusBadge(true, "자동 로드 완료");
+            } catch (err) {
+                console.warn("Could not automatically load CSV. Prompting manual file drop.", err);
+                // Reveal the beautiful upload modal
+                document.getElementById('upload-overlay').classList.remove('hidden');
+                updateStatusBadge(false, "데이터 없음");
+            }
+        }
+
+        // Use standard hardcoded backup when no CSV file is found
+        function useBackupData() {
+            restaurantsRaw = BACKUP_DEMO_DATA.map(item => preprocessRestaurant(item));
+            initRestaurantDashboard();
+            document.getElementById('upload-overlay').classList.add('hidden');
+            updateStatusBadge(true, "데모 데이터 활성화");
+        }
+
+        // Handle uploaded CSV file
+        function handleFileSelect(e) {
+            if (e.target.files.length > 0) {
+                processCSVFile(e.target.files[0]);
+            }
+        }
+
+        function processCSVFile(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                parseAndInitialize(text);
+                document.getElementById('upload-overlay').classList.add('hidden');
+                updateStatusBadge(true, "업로드 완료");
+            };
+            reader.readAsText(file, "EUC-KR"); // Default encoding for Korean public datasets is EUC-KR/CP949
+        }
+
+        // Custom parser to parse standard CSV formatting natively
+        function parseAndInitialize(text) {
+            try {
+                let lines = [];
+                let row = [""];
+                let inQuotes = false;
+
+                for (let i = 0; i < text.length; i++) {
+                    let c = text[i];
+                    let next = text[i+1];
+                    if (c === '"') {
+                        if (inQuotes && next === '"') {
+                            row[row.length - 1] += '"';
+                            i++;
+                        } else {
+                            inQuotes = !inQuotes;
+                        }
+                    } else if (c === ',' && !inQuotes) {
+                        row.push('');
+                    } else if ((c === '\r' || c === '\n') && !inQuotes) {
+                        if (c === '\r' && next === '\n') { i++; }
+                        lines.push(row);
+                        row = [''];
+                    } else {
+                        row[row.length - 1] += c;
+                    }
+                }
+                if (row.length > 1 || row[0] !== '') {
+                    lines.push(row);
+                }
+
+                if (lines.length < 2) throw new Error("정상적인 CSV 형식이 아닙니다.");
+
+                // Map header names mapping dynamically
+                const headers = lines[0].map(h => h.trim().replace(/[\r\n]/g, ""));
+                const data = [];
+
+                for (let i = 1; i < lines.length; i++) {
+                    const values = lines[i];
+                    if (values.length < headers.length || !values[0]) continue;
+                    const item = {};
+                    headers.forEach((header, index) => {
+                        item[header] = values[index] ? values[index].trim() : '';
+                    });
+                    data.push(item);
+                }
+
+                restaurantsRaw = data.map(item => preprocessRestaurant(item));
+                initRestaurantDashboard();
+            } catch (err) {
+                console.error("CSV Parse Failure", err);
+                alert("CSV 파일을 분석하는 중에 오류가 발생했습니다. 파일 형식을 확인해주세요.");
+            }
+        }
+
+        // Clean & prepare coordinate locations
+        function preprocessRestaurant(item) {
+            const name = item['식당이름'] || '이름 없음';
+            const address = item['소재지주소'] || '';
+            const phone = item['전화번호'] || '정보 없음';
+            const category = item['분류'] || '기타';
+            const holiday = item['휴무일'] || '정보 없음';
+
+            // Find Gu (구)
+            let region = '기타';
+            if (address.includes('단원구')) region = '단원구';
+            else if (address.includes('상록구')) region = '상록구';
+
+            // Assign smart coordinate based on Ansan Dong structures
+            const coords = getSmartCoordinates(address, name);
+
+            // Determine if open today dynamically
+            const isOpen = checkOpenToday(holiday);
+
+            return {
+                id: getDeterministicHash(name).toString(),
+                name: name,
+                description: item['식당설명'] || '상세설명이 등록되지 않았습니다.',
+                summary: item['식당설명요약'] || '상세 설명 요약 정보가 없습니다.',
+                phone: phone,
+                address: address,
+                seats: item['좌석'] || '정보 없음',
+                parking: item['주차'] || '정보 없음',
+                holiday: holiday,
+                category: category,
+                region: region,
+                lat: coords[0],
+                lng: coords[1],
+                isOpenToday: isOpen
+            };
+        }
+
+        // Deterministic hash to guarantee consistent randomized-looking spread
+        function getDeterministicHash(str) {
+            let hash = 0;
+            for (let i = 0; i < str.length; i++) {
+                hash = str.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            return Math.abs(hash);
+        }
+
+        // Maps Korean dong names with slight hash offsets to make sure they display in beautifully spread points
+        function getSmartCoordinates(address, name) {
+            let baseCoords = DONG_COORDS['안산시'];
+
+            // Match address to dong lookup
+            for (const [dong, coords] of Object.entries(DONG_COORDS)) {
+                if (address.includes(dong)) {
+                    baseCoords = coords;
+                    break;
+                }
+            }
+
+            // Create spread using restaurant name hash to avoid exact stacking overlaps
+            const hash = getDeterministicHash(name);
+            const latOffset = ((hash % 120) - 60) / 11000; 
+            const lngOffset = ((((hash >> 3) % 120) - 60) / 11000);
+
+            return [baseCoords[0] + latOffset, baseCoords[1] + lngOffset];
+        }
+
+        function updateStatusBadge(success, text) {
+            const badge = document.getElementById('data-status-badge');
+            if (success) {
+                badge.className = "px-3 py-1.5 rounded-full text-xs font-semibold bg-yellow-50 text-amber-700 border border-yellow-200 flex items-center gap-1.5";
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-yellow-500"></span>${text}`;
+            } else {
+                badge.className = "px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5";
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>${text}`;
+            }
+        }
+
+        // Process Unique Categories & Setup Filter Layouts
+        function initRestaurantDashboard() {
+            // Re-render Dynamic Chips
+            updateCategoryChips();
+            applyFilters();
+        }
+
+        function updateCategoryChips() {
+            const container = document.getElementById('category-chips-container');
+            container.innerHTML = '';
+
+            // Extract unique categories dynamically
+            const categories = ['all', ...new Set(restaurantsRaw.map(item => item.category))];
+            
+            categories.forEach(cat => {
+                const btn = document.createElement('button');
+                const isSelected = activeCategory === cat;
+                
+                btn.className = `px-3 py-1.5 rounded-full text-xs font-semibold border transition-all duration-150 ${
+                    isSelected 
+                    ? 'bg-yellow-400 text-amber-950 border-yellow-400 shadow-sm font-bold' 
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-yellow-50/20'
+                }`;
+                btn.textContent = cat === 'all' ? '🍽️ 전체 보기' : getEmoji(cat) + ' ' + cat;
+                
+                btn.addEventListener('click', () => {
+                    activeCategory = cat;
+                    updateCategoryChips();
+                    applyFilters();
+                });
+                
+                container.appendChild(btn);
+            });
+        }
+
+        function getEmoji(category) {
+            if (category.includes('한식')) return '🍚';
+            if (category.includes('중식')) return '🥢';
+            if (category.includes('일식') || category.includes('횟집') || category.includes('회')) return '🍣';
+            if (category.includes('양식')) return '🍝';
+            if (category.includes('카페') || category.includes('디저트')) return '☕';
+            if (category.includes('탕') || category.includes('국밥')) return '🍲';
+            if (category.includes('고기') || category.includes('갈비')) return '🥩';
+            return '🍽️';
+        }
+
+        function getCategoryColor(category) {
+            if (category.includes('한식')) return 'bg-amber-600';
+            if (category.includes('중식')) return 'bg-red-500';
+            if (category.includes('일식') || category.includes('횟집') || category.includes('회')) return 'bg-blue-500';
+            if (category.includes('양식')) return 'bg-purple-500';
+            if (category.includes('카페') || category.includes('디저트')) return 'bg-yellow-500';
+            return 'bg-amber-500';
+        }
+
+        // Apply filters & render list & plot map markers
+        function applyFilters() {
+            const filtered = restaurantsRaw.filter(item => {
+                // Region Filter
+                const regionMatch = activeRegion === 'all' || item.region === activeRegion;
+                // Category Filter
+                const categoryMatch = activeCategory === 'all' || item.category === activeCategory;
+                // "Open Today" Filter
+                const openTodayMatch = !showOnlyOpenToday || item.isOpenToday;
+                // Text Search Filter
+                const searchMatch = !searchQuery || 
+                    item.name.toLowerCase().includes(searchQuery) ||
+                    item.description.toLowerCase().includes(searchQuery) ||
+                    item.summary.toLowerCase().includes(searchQuery) ||
+                    item.address.toLowerCase().includes(searchQuery);
+
+                return regionMatch && categoryMatch && openTodayMatch && searchMatch;
+            });
+
+            // Update stats
+            document.getElementById('results-count').innerHTML = `검색 결과: <strong class="text-amber-600">${filtered.length}</strong>곳`;
+
+            renderRestaurantList(filtered);
+            renderMapMarkers(filtered);
+        }
+
+        // Render List Items to Sidebar
+        function renderRestaurantList(list) {
+            const listContainer = document.getElementById('restaurant-list');
+            listContainer.innerHTML = '';
+
+            if (list.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
+                        <i data-lucide="info" class="w-8 h-8 text-slate-300"></i>
+                        <p class="text-sm font-semibold text-slate-500">일치하는 맛집이 없습니다.</p>
+                        <p class="text-xs text-slate-400">다른 키워드나 필터링 조건을 선택해주세요.</p>
+                    </div>
+                `;
+                initLucide();
+                return;
+            }
+
+            list.forEach(item => {
+                const card = document.createElement('div');
+                card.className = "p-4 hover:bg-yellow-50/10 cursor-pointer border-b border-slate-100 transition-all flex flex-col gap-1.5";
+                
+                // Active state styling if selected
+                if (selectedRestaurant && selectedRestaurant.id === item.id) {
+                    card.className += " bg-yellow-50/40 border-l-4 border-l-yellow-400";
+                }
+
+                const openBadgeHtml = item.isOpenToday 
+                    ? `<span class="px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-200 text-[10px] font-bold">오늘 영업</span>`
+                    : `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-600 border border-rose-100 text-[10px] font-bold">오늘 휴무</span>`;
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <h4 class="font-bold text-slate-900 text-[14px] leading-tight hover:text-amber-600 transition-colors">${item.name}</h4>
+                            ${openBadgeHtml}
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-bold ${getCategoryColor(item.category)} text-white shrink-0">${item.category}</span>
+                    </div>
+                    <p class="text-xs text-slate-500 line-clamp-1 leading-relaxed">${item.summary || item.description}</p>
+                    <div class="flex items-center gap-3 text-[11px] text-slate-400 mt-0.5">
+                        <span class="flex items-center gap-1"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i> ${item.region}</span>
+                        <span>•</span>
+                        <span class="truncate max-w-[210px]">${item.address}</span>
+                    </div>
+                `;
+
+                card.addEventListener('click', () => {
+                    selectRestaurant(item);
+                });
+
+                listContainer.appendChild(card);
+            });
+
+            initLucide();
+        }
+
+        // Plot Pins to Leaflet Map
+        function renderMapMarkers(list) {
+            markerGroup.clearLayers();
+
+            if (list.length === 0) return;
+
+            const bounds = [];
+
+            list.forEach(item => {
+                const emoji = getEmoji(item.category);
+                const colorClass = getCategoryColor(item.category);
+
+                // Create div icon
+                const customIcon = L.divIcon({
+                    html: `
+                        <div class="flex items-center justify-center w-8 h-8 rounded-full border-2 border-white shadow-xl text-white text-base ${colorClass} transform hover:scale-125 hover:z-[999] transition-all duration-150">
+                            ${emoji}
+                        </div>
+                    `,
+                    className: 'custom-div-icon',
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 16]
+                });
+
+                const marker = L.marker([item.lat, item.lng], { icon: customIcon });
+                
+                // Hover tooltip
+                marker.bindTooltip(`
+                    <div class="p-1 px-2 font-semibold text-xs text-slate-900 bg-white rounded-lg flex items-center gap-1.5 shadow-sm border border-slate-100">
+                        <span>${emoji}</span>
+                        <strong>${item.name}</strong>
+                        <span class="w-1.5 h-1.5 rounded-full ${item.isOpenToday ? 'bg-green-500' : 'bg-rose-500'}"></span>
+                    </div>
+                `, {
+                    direction: 'top',
+                    offset: [0, -10],
+                    opacity: 0.95
+                });
+
+                // Marker click
+                marker.on('click', () => {
+                    selectRestaurant(item);
+                });
+
+                markerGroup.addLayer(marker);
+                bounds.push([item.lat, item.lng]);
+            });
+
+            // Adjust viewport to fit current markers beautifully
+            if (bounds.length > 0) {
+                map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+            }
+        }
+
+        // Active selection trigger (flits camera to position & pops up details panel)
+        function selectRestaurant(item) {
+            selectedRestaurant = item;
+            
+            // Re-render sidebar lists to apply selection styling
+            applyFilters();
+
+            // Slide camera to location gracefully
+            map.flyTo([item.lat, item.lng], 16, {
+                animate: true,
+                duration: 1.2
+            });
+
+            // Fill & Trigger Detail Panel
+            document.getElementById('detail-category').className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white ${getCategoryColor(item.category)}`;
+            document.getElementById('detail-category').textContent = item.category;
+            document.getElementById('detail-region').textContent = item.region;
+            
+            // Render detailed status badge
+            const statusBadge = document.getElementById('detail-open-status');
+            if (item.isOpenToday) {
+                statusBadge.className = "px-2.5 py-0.5 bg-green-100 text-green-800 rounded-full text-[11px] font-bold border border-green-200";
+                statusBadge.textContent = "오늘 영업 중";
+            } else {
+                statusBadge.className = "px-2.5 py-0.5 bg-rose-100 text-rose-800 rounded-full text-[11px] font-bold border border-rose-200";
+                statusBadge.textContent = "오늘 휴무";
+            }
+
+            document.getElementById('detail-name').textContent = item.name;
+            document.getElementById('detail-summary').textContent = item.summary;
+            document.getElementById('detail-address').textContent = item.address;
+            document.getElementById('detail-phone').textContent = item.phone;
+            document.getElementById('detail-seats').textContent = item.seats;
+            document.getElementById('detail-parking').textContent = item.parking;
+            document.getElementById('detail-holiday').textContent = item.holiday;
+            document.getElementById('detail-description').textContent = item.description;
+
+            // Setup calls/navlinks
+            document.getElementById('call-action').href = `tel:${item.phone}`;
+            document.getElementById('map-action').href = `https://map.kakao.com/?q=${encodeURIComponent(item.address + ' ' + item.name)}`;
+
+            // Slide in animation for panel
+            const panel = document.getElementById('detail-panel');
+            panel.classList.remove('translate-y-[200%]');
+            panel.classList.add('translate-y-0');
+
+            initLucide();
+        }
+
+        function hideDetailPanel() {
+            const panel = document.getElementById('detail-panel');
+            panel.classList.remove('translate-y-0');
+            panel.classList.add('translate-y-[200%]');
+            selectedRestaurant = null;
+            applyFilters();
+        }
+    </script>
+</body>
+</html>
